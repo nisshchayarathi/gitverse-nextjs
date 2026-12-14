@@ -227,6 +227,32 @@ const isGithubConfigured =
   !looksLikePlaceholder(githubClientId) &&
   !looksLikePlaceholder(githubClientSecret);
 
+const mockattooUrl =
+  process.env.MOCKATOO_URL || "https://app.mockatoo.globalunderdog.com";
+
+const mockGithubProvider = GitHubProvider({
+  clientId: "mockatoo",
+  clientSecret: "mockatoo-secret",
+  authorization: `${mockattooUrl}/github/login/oauth/authorize`,
+  token: `${mockattooUrl}/github/login/oauth/access_token`,
+  userinfo: {
+    url: `${mockattooUrl}/github/api/v3/user`,
+    async request({ client, tokens }) {
+      const profile = await client.userinfo(tokens.access_token ?? "");
+      if (!profile.email) {
+        const response = await fetch(`${mockattooUrl}/github/api/v3/user/emails`, {
+          headers: { Authorization: `token ${tokens.access_token}` },
+        });
+        if (response.ok) {
+          const emails: { email: string; primary: boolean }[] = await response.json();
+          profile.email = (emails.find((email) => email.primary) ?? emails[0])?.email;
+        }
+      }
+      return profile;
+    },
+  },
+});
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -380,20 +406,22 @@ export const authOptions: NextAuthOptions = {
           }),
         ]
       : []),
-    ...(isGithubConfigured
-      ? [
-          GitHubProvider({
-            clientId: githubClientId!,
-            clientSecret: githubClientSecret!,
-            authorization: {
-              params: {
-                scope: "read:user user:email repo",
+    ...(process.env.NODE_ENV === "production"
+      ? isGithubConfigured
+        ? [
+            GitHubProvider({
+              clientId: githubClientId!,
+              clientSecret: githubClientSecret!,
+              authorization: {
+                params: {
+                  scope: "read:user user:email repo",
+                },
               },
-            },
-            allowDangerousEmailAccountLinking: true,
-          }),
-        ]
-      : []),
+              allowDangerousEmailAccountLinking: true,
+            }),
+          ]
+        : []
+      : [mockGithubProvider]),
     CredentialsProvider({
       name: "Credentials",
       credentials: {

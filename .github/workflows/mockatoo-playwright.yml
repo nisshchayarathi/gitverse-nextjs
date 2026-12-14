@@ -1,0 +1,54 @@
+name: Mockatoo GitHub sign-in
+on:
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  github-sign-in:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gitverse
+      JWT_SECRET: dummy-secret
+      NEXTAUTH_SECRET: dummy-secret
+      NEXTAUTH_URL: http://localhost:3000
+      GEMINI_API_KEY: dummy-key
+      INTERNAL_WORKER_SECRET: dummy-secret
+      TOKEN_ENCRYPTION_KEY: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+      MOCKATOO_TEST_EMAIL: ${{ secrets.MOCKATOO_TEST_EMAIL }}
+      MOCKATOO_TEST_PASSWORD: ${{ secrets.MOCKATOO_TEST_PASSWORD }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gitverse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gitverse"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install chromium
+      - name: Generate Prisma client
+        run: npx prisma generate
+      - name: Prepare test database
+        run: npx prisma db push
+      - name: Run GitHub sign-in tests
+        run: npx playwright test tests/e2e/github-auth.spec.ts --project=chromium --workers=1
+      - name: Report skipped credential test
+        if: ${{ !env.MOCKATOO_TEST_EMAIL || !env.MOCKATOO_TEST_PASSWORD }}
+        run: echo "::notice::Full Mockatoo sign-in test skipped because credentials are not configured"
